@@ -26,6 +26,7 @@ Group
 	id: root
 	property	string	baseName: "priorAndPosteriorInferencePosteriorDistribution"
 	property	string	baseLabel: qsTr("Posterior distribution")
+	property string plotInfo: qsTr("Display the distribution or sequential estimates, with the selected annotations.")
 	property bool hasMode: true
 	property bool pointEstimateChecked: false
 	property	bool	hasPrior: 		true
@@ -40,7 +41,7 @@ Group
 		id:							mainCheckBox
 		name: 						baseName
 		label: 						baseLabel
-		info: qsTr("Display the distribution or sequential estimates, with the selected annotations.")
+		info: root.plotInfo
 
 		// Keep plot-specific options together below the plot checkbox
 		Group

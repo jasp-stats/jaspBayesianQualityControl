@@ -17,3 +17,7 @@
 
 ## Added
 * Bayesian process capability study
+
+## Changed
+* Sequential process capability plots default to five cumulative bins. Per-observation updates remain available.
+* PPM uses its own process criteria and logarithmic value axes.

@@ -23,6 +23,13 @@ Form
 {
 	columns:	 2
 
+	info: qsTr("Estimate process capability from the measurement distribution. Parts per million (PPM) reports the expected number of measurements outside the specification limits per million. PPM value axes use a base-10 logarithmic scale with labels in PPM. Densities are expressed per log10 unit, and probability mass at or below 0.000001 PPM is marked at the display floor. Tables and interval calculations use the original values.")
+	infoBottom: qsTr("The default PPM bounds follow Table 1 in [Pearn, W. L., & Wu, C.-W. (2005). Process capability assessment for index Cpk based on Bayesian approach. Metrika, 61, 221–234.](https://doi.org/10.1007/s001840400333)")
+
+	readonly property int selectedMetricCount: [metricCp, metricCpu, metricCpl, metricCpk, metricCpc, metricCpm, metricPPM]
+		.filter(metric => metric.checked).length
+	readonly property bool mixedPpm: metricPPM.checked && selectedMetricCount > 1
+
 	VariablesForm
 	{
 		preferredHeight: jaspTheme.defaultVariablesFormHeight / 2
@@ -141,6 +148,7 @@ Form
 		Group
 		{
 			title: qsTr("Process Criteria")
+			info: qsTr("Classification labels apply to all metrics. PPM has separate bounds because lower PPM is better. A value exactly on a PPM boundary belongs to the better classification, including zero in Super. The defaults follow Pearn and Wu (2005).")
 
 			ComponentsList
 			{
@@ -162,11 +170,11 @@ Form
 
 				defaultValues:
 				[
-					{ classification: qsTr("Incapable"),    rightBound: 1.00 },
-					{ classification: qsTr("Capable"),      rightBound: 1.33 },
-					{ classification: qsTr("Satisfactory"), rightBound: 1.50 },
-					{ classification: qsTr("Excellent"),    rightBound: 2.00 },
-					{ classification: qsTr("Super"),        rightBound: Infinity }
+					{ classification: qsTr("Incapable"),    rightBound: 1.00, ppmBound: 2700 },
+					{ classification: qsTr("Capable"),      rightBound: 1.33, ppmBound: 66 },
+					{ classification: qsTr("Satisfactory"), rightBound: 1.50, ppmBound: 6.795 },
+					{ classification: qsTr("Excellent"),    rightBound: 2.00, ppmBound: 0.002 },
+					{ classification: qsTr("Super"),        rightBound: Infinity, ppmBound: 0 }
 				]
 
 				headerLabels:
@@ -174,7 +182,8 @@ Form
 					{
 						leftBound: qsTr("Left bound"),
 						classification: qsTr("Classification"),
-						rightBound: qsTr("Right bound")
+						rightBound: qsTr("Right bound"),
+						ppmBound: qsTr("PPM lower bound")
 					}
 				]
 
@@ -223,14 +232,16 @@ Form
 
 				function overviewThresholdValues()
 				{
-					return interiorBoundaries().filter(function(value) {
-						return isFinite(value)
-					}).map(function(value) {
-						return {
-							label: String(value),
-							value: String(value)
-						}
-					})
+					var thresholds = []
+					var ppm = overviewMetric.currentValue === "PPM"
+
+					for (var i = 0; i < count - 1; ++i)
+					{
+						var row = safeRowAt(i)
+						if (row && isFinite(Number(row.upperValue)))
+							thresholds.push({ label: String(ppm ? row.ppmValue : row.upperValue), value: String(row.upperValue) })
+					}
+					return thresholds
 				}
 
 				// The dropdown keeps its value when that is still one of the boundaries. While the form loads it is
@@ -278,6 +289,9 @@ Form
 						else if (!isFinite(Number(row.upperValue)))
 						{
 							row.upperValue = isFinite(previous) ? previous + 1 : 1
+							var previousRow = safeRowAt(i - 1)
+							if (row.ppmValue === 0)
+								row.ppmValue = previousRow ? Number(previousRow.ppmValue) / 10 : 2700
 						}
 
 						previous = Number(row.upperValue)
@@ -341,7 +355,11 @@ Form
 						if (String(row.labelValue).trim() === "")
 							labelError = qsTr("Each region needs a Classification.")
 
-						row.showErrors(boundaryError, labelError)
+						var ppmError = ""
+						if (i < count - 1 && i > 0 && previous && !(Number(row.ppmValue) < Number(previous.ppmValue)))
+							ppmError = qsTr("Each PPM bound must be smaller than the previous one.")
+
+						row.showErrors(boundaryError, labelError, ppmError)
 					}
 				}
 
@@ -359,6 +377,7 @@ Form
 
 					property alias lowerValue: lowerBound.value
 					property alias upperValue: upperBound.value
+					property alias ppmValue: ppmBound.value
 					property alias labelValue: labelField.value
 					property alias upperField: upperBound
 					property alias labelField: labelField
@@ -371,7 +390,7 @@ Form
 					property bool isFirstRow: position === 0
 					property bool isLastRow:  position === processCriteria.count - 1
 
-					function showErrors(boundaryError, labelError)
+					function showErrors(boundaryError, labelError, ppmError)
 					{
 						if (boundaryError !== "")
 							upperBound.addControlErrorPermanent(boundaryError)
@@ -382,6 +401,11 @@ Form
 							labelField.addControlErrorPermanent(labelError)
 						else
 							labelField.clearControlError()
+
+						if (ppmError !== "")
+							ppmBound.addControlErrorPermanent(ppmError)
+						else
+							ppmBound.clearControlError()
 					}
 
 					// Left bound: shows the right bound of the row above (set by the list), hidden but kept
@@ -401,7 +425,7 @@ Form
 
 					Label
 					{
-						text: criterionRow.isFirstRow ? "" : "<"
+						text: criterionRow.isFirstRow ? "" : "≤"
 						width: 10
 					}
 
@@ -417,7 +441,7 @@ Form
 
 					Label
 					{
-						text: criterionRow.isLastRow ? "" : "≤"
+						text: criterionRow.isLastRow ? "" : "<"
 						width: 10
 					}
 
@@ -437,6 +461,23 @@ Form
 
 						onEditingFinished: Qt.callLater(processCriteria.boundaryEdited)
 					}
+
+					DoubleField
+					{
+						id: ppmBound
+						name: "ppmBound"
+						defaultValue: [2700, 66, 6.795, 0.002][rowIndex] || 0
+						opacity: criterionRow.isLastRow ? 0 : 1
+						enabled: !criterionRow.isLastRow
+						min: 0
+						max: 1000000
+						decimals: 9
+						fieldWidth: 105
+						onEditingFinished: Qt.callLater(function() {
+							processCriteria.refreshThresholds()
+							processCriteria.validateCriteria()
+						})
+					}
 				}
 			}
 		}
@@ -455,12 +496,19 @@ Form
 				columns: 2
 				title: qsTr("Metrics")
 				info: qsTr("Select the process capability metrics to report.")
-				CheckBox { name: "statisticsMetricsCp";   label: qsTr("Cp");  checked: false }
-				CheckBox { name: "statisticsMetricsCpu";	 label: qsTr("Cpu"); checked: false }
-				CheckBox { name: "statisticsMetricsCpl";	 label: qsTr("Cpl"); checked: false }
-				CheckBox { name: "statisticsMetricsCpk";	 label: qsTr("Cpk"); checked: true }
-				CheckBox { name: "statisticsMetricsCpc";	 label: qsTr("Cpc"); checked: false }
-				CheckBox { name: "statisticsMetricsCpm";	 label: qsTr("Cpm"); checked: false }
+				CheckBox { id: metricCp; name: "statisticsMetricsCp";   label: qsTr("Cp");  checked: false }
+				CheckBox { id: metricCpu; name: "statisticsMetricsCpu";	 label: qsTr("Cpu"); checked: false }
+				CheckBox { id: metricCpl; name: "statisticsMetricsCpl";	 label: qsTr("Cpl"); checked: false }
+				CheckBox { id: metricCpk; name: "statisticsMetricsCpk";	 label: qsTr("Cpk"); checked: true }
+				CheckBox { id: metricCpc; name: "statisticsMetricsCpc";	 label: qsTr("Cpc"); checked: false }
+				CheckBox { id: metricCpm; name: "statisticsMetricsCpm";	 label: qsTr("Cpm"); checked: false }
+				CheckBox
+				{
+					id: metricPPM
+					name: "statisticsMetricsPPM"
+					label: qsTr("PPM")
+					info: qsTr("Expected number of measurements outside the specification limits per million. Lower values are better. PPM has its own bounds in Process Criteria.")
+				}
 			}
 
 			CheckBox
@@ -491,10 +539,11 @@ Form
 			name: "statisticsProcessOverview"
 			id: statisticsProcessOverview
 			label: qsTr("Process overview")
-			info: qsTr("Show a four-panel overview of the process.")
+			info: qsTr("Show a four-panel overview of the process. The PPM overview reports the posterior probability of meeting or falling below the selected threshold.")
 
 			DropDown
 			{
+				id: overviewMetric
 				name: "statisticsProcessOverviewCapabilityMetric"
 				label: qsTr("Capability metric")
 				values:
@@ -504,7 +553,8 @@ Form
 					{ label: "Cpl", value: "Cpl" },
 					{ label: "Cpk", value: "Cpk" },
 					{ label: "Cpc", value: "Cpc" },
-					{ label: "Cpm", value: "Cpm" }
+					{ label: "Cpm", value: "Cpm" },
+					{ label: qsTr("PPM"), value: "PPM" }
 				]
 				indexDefaultValue: 3
 			}
@@ -536,45 +586,9 @@ Form
 				indexDefaultValue: 0
 			}
 
-			RadioButtonGroup
+			Common.SequentialUpdates
 			{
-				name: "statisticsProcessOverviewSequentialUpdates"
-				title: qsTr("Sequential updates")
-				info: qsTr("Each update refits the model to all observations up to that point. With one bin, there is one update using all observations. With multiple bins or observations added per bin, updates start with the first 3 observations and always include all observations in the final update.")
-
-				RadioButton
-				{
-					value: "bins"
-					label: qsTr("Bins")
-					checked: true
-					childrenOnSameRow: true
-					IntegerField
-					{
-						name: "statisticsProcessOverviewSequentialUpdatesBinsValue"
-						defaultValue: 5
-						min: 1
-					}
-				}
-
-				RadioButton
-				{
-					value: "observationsPerBin"
-					label: qsTr("Observations per bin")
-					info: qsTr("Number of observations added between consecutive updates, starting after the first 3 observations.")
-					childrenOnSameRow: true
-					IntegerField
-					{
-						name: "statisticsProcessOverviewSequentialUpdatesObservationsPerBinValue"
-						defaultValue: 10
-						min: 1
-					}
-				}
-
-				RadioButton
-				{
-					value: "perObservation"
-					label: qsTr("Per observation")
-				}
+				baseName: "statisticsProcessOverview"
 			}
 		}
 	}
@@ -601,6 +615,7 @@ Form
 		Common.PlotPanelLayout
 		{
 			id: inferenceLayout
+			allowCombined: !mixedPpm
 			baseName: "priorAndPosteriorInference"
 			enabled: priorAndPosteriorInferencePosteriorDistribution.checked || priorAndPosteriorInferencePriorDistribution.checked
 		}
@@ -609,7 +624,9 @@ Form
 		{
 			baseName: "priorAndPosteriorInference"
 			enabled: priorAndPosteriorInferencePosteriorDistribution.checked || priorAndPosteriorInferencePriorDistribution.checked
-			multiplePanels: inferenceLayout.value === "multiplePanels"
+			allowCustom: !mixedPpm
+			positiveX: metricPPM.checked
+			multiplePanels: !mixedPpm && selectedMetricCount > 1 && inferenceLayout.value === "multiplePanels"
 		}
 
 		Group
@@ -645,15 +662,23 @@ Form
 			id: sequentialAnalysisIntervalEstimatePlot
 			baseName: "sequentialAnalysisIntervalEstimatePlot"
 			baseLabel: qsTr("Interval estimate plot")
+			plotInfo: qsTr("At each cumulative update, show the posterior probability that each selected capability metric lies between the specified lower and upper bounds. The horizontal axis shows how many observations are included in each update.")
 			hasPrior: false
 			hasEstimate: false
 			hasCi: false
 			hasInterval: true
 		}
 
+		Common.SequentialUpdates
+		{
+			baseName: "sequentialAnalysis"
+			enabled: sequentialAnalysisPointEstimatePlot.checked || sequentialAnalysisIntervalEstimatePlot.checked
+		}
+
 		Common.PlotPanelLayout
 		{
 			id: sequentialLayout
+			allowCombined: !mixedPpm
 			baseName: "sequentialAnalysis"
 			enabled: sequentialAnalysisPointEstimatePlot.checked || sequentialAnalysisIntervalEstimatePlot.checked
 		}
@@ -663,7 +688,9 @@ Form
 			baseName: "sequentialAnalysis"
 			allowNegativeY: true
 			enabled: sequentialAnalysisPointEstimatePlot.checked || sequentialAnalysisIntervalEstimatePlot.checked
-			multiplePanels: sequentialLayout.value === "multiplePanels"
+			allowCustom: !mixedPpm && !(metricPPM.checked && sequentialAnalysisIntervalEstimatePlot.checked && sequentialAnalysisPointEstimatePlot.checked)
+			positiveY: metricPPM.checked && sequentialAnalysisPointEstimatePlot.checked
+			multiplePanels: !mixedPpm && selectedMetricCount > 1 && sequentialLayout.value === "multiplePanels"
 		}
 
 		Group
@@ -947,6 +974,18 @@ Form
 			max: 100000000
 			enabled: advancedEstimationMethod.value === "integration"
 			info: qsTr("Number of Monte Carlo draws for prior-only summaries that require simulation with numerical integration.")
+		}
+
+		IntegerField
+		{
+			name: "advancedPriorPredictiveSamples"
+			label: qsTr("Prior predictive samples")
+			fieldWidth: 1.5 * jaspTheme.numericFieldWidth
+			defaultValue: 10000
+			min: 100
+			max: 1000000
+			enabled: advancedEstimationMethod.value === "integration" && priorPredictive.checked
+			info: qsTr("Number of simulated future measurements for the prior predictive plot with numerical integration. With MCMC, the plot uses one future measurement per retained draw.")
 		}
 	}
 }
