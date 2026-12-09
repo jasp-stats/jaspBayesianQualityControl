@@ -1156,11 +1156,13 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
   if (!options[[base]] || !is.null(jaspResults[[base]]))
     return()
 
+  distribution <- options[["timeSeriesPlotDistribution"]]
   plot <- createJaspPlot(
-    title = gettext("Time Series Plot"), width = 600, height = 400,
+    title = gettext("Time Series Plot"),
+    width = if (distribution == "none") 600 else 720, height = 400,
     position = position,
     dependencies = jaspDeps(c(
-      base, "measurement",
+      base, "measurement", "timeSeriesPlotType", "timeSeriesPlotDistribution",
       "capabilitySpecificationLowerLimit", "capabilitySpecificationTargetValue", "capabilitySpecificationUpperLimit"
     ))
   )
@@ -1173,11 +1175,13 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
     return(plot$setError(gettext("Measurements must be finite. Remove or replace infinite values.")))
 
   tryCatch({
-    plot$plotObject <- jaspGraphs::createJaspPlotRecipe(.bpcsMakeTimeSeriesPlot, list(
-      x      = dataset[[1L]],
-      LSL    = if (options[["capabilitySpecificationLowerLimit"]] != "") options[["capabilitySpecificationLowerLimit"]] else NULL,
-      target = if (options[["capabilitySpecificationTargetValue"]] != "") options[["capabilitySpecificationTargetValue"]] else NULL,
-      USL    = if (options[["capabilitySpecificationUpperLimit"]] != "") options[["capabilitySpecificationUpperLimit"]] else NULL
+    plot$plotObject <- jaspGraphs::createJaspPlotRecipe(.bpcsMakeStandaloneTimeSeriesPlot, list(
+      x            = dataset[[1L]],
+      LSL          = if (options[["capabilitySpecificationLowerLimit"]] != "") options[["capabilitySpecificationLowerLimit"]] else NULL,
+      target       = if (options[["capabilitySpecificationTargetValue"]] != "") options[["capabilitySpecificationTargetValue"]] else NULL,
+      USL          = if (options[["capabilitySpecificationUpperLimit"]] != "") options[["capabilitySpecificationUpperLimit"]] else NULL,
+      type         = options[["timeSeriesPlotType"]],
+      distribution = distribution
     ))
   }, error = function(e) {
     plot$setError(gettextf("Unexpected error in Time series plot: %s", e$message))
@@ -1190,6 +1194,32 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
     jaspGraphs::scale_x_continuous() +
     jaspGraphs::geom_rangeframe() +
     jaspGraphs::themeJaspRaw()
+}
+
+.bpcsMakeStandaloneTimeSeriesPlot <- function(x, LSL, target, USL, type, distribution) {
+  plot <- .bpcsMakeTimeSeriesPlot(x, LSL, target, USL)
+  omitted <- switch(type, points = "GeomLine", line = "GeomPoint", both = NULL)
+  if (!is.null(omitted))
+    plot$layers <- Filter(function(layer) !inherits(layer$geom, omitted), plot$layers)
+  if (distribution == "none") return(plot)
+
+  values <- x[is.finite(x)]
+  if (distribution == "density" && length(values) < 2L)
+    return(plot + ggplot2::labs(caption = gettext("A density requires at least two finite measurements.")))
+  if (!length(values))
+    return(plot + ggplot2::labs(caption = gettext("A histogram requires at least one finite measurement.")))
+
+  panel <- ggplot2::ggplot_build(plot)$layout$panel_params[[1L]]
+  marginal <- ggplot2::ggplot(data.frame(value = values), ggplot2::aes(x = .data$value)) +
+    switch(distribution,
+      density = list(ggplot2::geom_density(fill = "grey80", linewidth = 0.5),
+                     ggplot2::scale_x_continuous(limits = panel$y$get_limits())),
+      histogram = ggplot2::geom_histogram(fill = "grey80", colour = "white", bins = 30)
+    ) +
+    ggplot2::coord_flip(xlim = panel$y.range, expand = FALSE) +
+    ggplot2::theme_void()
+
+  jaspGraphs::makeAlignedMatrixPlot(mainPlot = plot, rightPlot = marginal)
 }
 
 .bpcsCapabilityPlot <- function(jaspResults, options, fit, priorFit, position, base = "priorAndPosteriorInferencePosteriorDistribution") {

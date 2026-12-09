@@ -96,6 +96,29 @@ Form
 			name: "timeSeriesPlot"
 			label: qsTr("Time series plot")
 			checked: false
+			info: qsTr("Plot measurements in observation order with the specification limits and target.")
+
+			RadioButtonGroup
+			{
+				name: "timeSeriesPlotType"
+				radioButtonsOnSameRow: true
+				info: qsTr("Show points, a line, or both for the measurements.")
+
+				RadioButton { value: "points"; label: qsTr("Points") }
+				RadioButton { value: "line";   label: qsTr("Line") }
+				RadioButton { value: "both";   label: qsTr("Both"); checked: true }
+			}
+
+			RadioButtonGroup
+			{
+				name: "timeSeriesPlotDistribution"
+				title: qsTr("Distribution")
+				info: qsTr("Show a density or histogram of the measurements beside the time series.")
+
+				RadioButton { value: "density";   label: qsTr("Density") }
+				RadioButton { value: "histogram"; label: qsTr("Histogram") }
+				RadioButton { value: "none";      label: qsTr("None"); checked: true }
+			}
 		}
 	}
 
