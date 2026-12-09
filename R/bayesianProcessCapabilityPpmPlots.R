@@ -29,12 +29,17 @@
   c(floor(min(finite) - 0.01), ceiling(max(finite) + 0.01))
 }
 
-.bpcsPpmAxis <- function(values, limits = NULL, y = FALSE, secAxis = ggplot2::waiver()) {
+.bpcsPpmAxis <- function(values, limits = NULL, y = FALSE, secAxis = ggplot2::waiver(), compact = FALSE) {
   if (is.null(limits)) {
     limits <- .bpcsPpmAxisLimits(values)
   }
   if (ceiling(limits[1L]) <= floor(limits[2L])) {
     breaks <- seq.int(ceiling(limits[1L]), floor(limits[2L]))
+    if (compact) {
+      breaks <- breaks[breaks >= log10(.bpcsPpmFloor) & breaks <= 6]
+      if (length(breaks) > 5L)
+        breaks <- breaks[round(seq(1L, length(breaks), length.out = 5L))]
+    }
     ticks <- 10^breaks
   } else {
     ppmLimits <- 10^limits
@@ -86,7 +91,7 @@
 .bpcsMakePpmDensityPlot <- function(metrics, priorMetrics = NULL, criteria = NULL, caption = NULL,
                                    pointEstimate = "none", ci = "none", ciMass = 0.95,
                                    ciLower = NULL, ciUpper = NULL, axesCustom = NULL,
-                                   source = gettext("Posterior")) {
+                                   source = gettext("Posterior"), inference = FALSE) {
   result <- qc::extract_ppm_log_density(metrics, floor = .bpcsPpmFloor)
   data <- result$data
   data$source <- source
@@ -102,6 +107,8 @@
   }
   data$source <- factor(data$source, levels = unique(c(source, gettext("Prior"))))
   atoms$source <- factor(atoms$source, levels = levels(data$source))
+  if (inference)
+    data$metric <- "PPM"
   plot <- ggplot2::ggplot(data, ggplot2::aes(x = .data$x, y = .data$density, linetype = .data$source))
   gridLines <- numeric()
   if (!is.null(criteria)) {
@@ -109,9 +116,11 @@
     gridLines <- .bpcsLogPpm(criteria$values)
     # Keep one visible boundary when several entered bounds lie below the display floor.
     uniqueCut <- !duplicated(gridLines, fromLast = TRUE)
-    colors <- colors[c(which(uniqueCut), length(colors))]
+    visibleColors <- colors[c(which(uniqueCut), length(colors))]
     gridLines <- gridLines[uniqueCut]
-    regions <- .bpcsSplitDensityRegions(primary, gridLines, names(colors))
+    regions <- .bpcsSplitDensityRegions(primary, gridLines, names(visibleColors))
+    if (!inference)
+      colors <- visibleColors
     plot <- plot +
       ggplot2::geom_area(data = regions, ggplot2::aes(x = .data$x, y = .data$density, fill = .data$region),
                          alpha = 0.55, stat = "identity", position = "identity", inherit.aes = FALSE) +
@@ -120,10 +129,15 @@
         labels = stats::setNames(criteria$labels, criteria$keys), name = gettext("Region"))
   }
 
-  plot <- plot + ggplot2::geom_line() +
+  densityLine <- if (inference)
+    ggplot2::geom_line(colour = "grey50", linewidth = 1, show.legend = c(linetype = TRUE)) else
+    ggplot2::geom_line()
+  lineTypes <- stats::setNames(c("solid", "dashed")[seq_along(levels(data$source))], levels(data$source))
+  plot <- plot + densityLine +
     ggplot2::geom_vline(data = atoms, ggplot2::aes(xintercept = .data$x, linetype = .data$source),
-                        colour = "grey30", show.legend = FALSE) +
-    ggplot2::scale_linetype_manual(values = c("solid", "dashed"), name = NULL,
+                        colour = if (inference) "grey50" else "grey30", show.legend = FALSE) +
+    ggplot2::scale_linetype_manual(values = lineTypes, name = NULL,
+      breaks = if (inference) gettext("Prior") else ggplot2::waiver(),
       guide = if (is.null(priorMetrics)) "none" else "legend")
   stats <- qc::extract_capability_statistics(metrics, "PPM", point_estimate = pointEstimate,
     ci = ci, ci_level = ciMass, ci_custom_left = ciLower, ci_custom_right = ciUpper)
@@ -148,11 +162,19 @@
                                      y = height, yend = height, linewidth = 0.8)
   }
   limits <- if (!is.null(axesCustom)) .bpcsPpmLimits(axesCustom, c("xmin", "xmax"))
-  plot + .bpcsPpmAxis(c(data$x, atoms$x, gridLines, .bpcsLogPpm(c(point, interval))), limits) +
+  captionAtoms <- if (inference) atoms[atoms$source == source, , drop = FALSE] else atoms
+  plot <- plot + .bpcsPpmAxis(c(data$x, atoms$x, gridLines, .bpcsLogPpm(c(point, interval))), limits,
+                            compact = inference && is.null(axesCustom)) +
     (if (!is.null(axesCustom)) jaspGraphs::scale_y_continuous(limits = c(axesCustom$ymin, axesCustom$ymax))) +
-    ggplot2::labs(x = "PPM", y = gettext("Density per log10 unit"), subtitle = paste(annotations, collapse = "\n"),
-                  caption = paste(c(caption, .bpcsPpmAtomCaption(atoms)), collapse = "\n")) +
+    ggplot2::labs(x = if (inference) gettext("Value") else "PPM",
+                  y = gettext("Density per log10 unit"), subtitle = paste(annotations, collapse = "\n"),
+                  caption = paste(c(caption, .bpcsPpmAtomCaption(captionAtoms)), collapse = "\n")) +
     jaspGraphs::geom_rangeframe() + jaspGraphs::themeJaspRaw(legend.position = "right") + .bpcsLegendOrder()
+  if (inference)
+    plot <- .bpcsCapabilityLegends(plot + ggplot2::facet_wrap(~ metric) +
+                                   ggplot2::theme(plot.margin = ggplot2::margin(5.5, 14, 5.5, 5.5)), criteria,
+                                   showPrior = !is.null(priorMetrics))
+  plot
 }
 
 .bpcsPpmLimits <- function(axesCustom, bounds) {

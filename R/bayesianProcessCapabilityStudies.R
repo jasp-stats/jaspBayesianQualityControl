@@ -218,7 +218,9 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
 
 .bpcsPlotLayoutEstimateDeps <- function(base) { paste0(base, c("PointEstimate", "PointEstimateType")) }
 .bpcsPlotLayoutCiDeps       <- function(base) { paste0(base, c("Ci", "CiType", "CiMass", "CiLower", "CiUpper")) }
-.bpcsPlotLayoutIntervalDeps <- function(base) { paste0(base, c("IntervalLower", "IntervalUpper")) }
+.bpcsPlotLayoutIntervalDeps <- function(base) {
+  paste0(base, c("IntervalLower", "IntervalUpper", "PpmLower", "PpmUpper"))
+}
 .bpcsPlotLayoutAxesDeps     <- function(base) { paste0(base, c("Layout", "Axes", "CustomAxesXMin", "CustomAxesXMax", "CustomAxesYMin", "CustomAxesYMax")) }
 .bpcsPlotLayoutPriorDeps    <- function(base) { paste0(base, "ShowPriorDistribution") }
 
@@ -264,9 +266,9 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
     labels <- rev(labels)
   } else {
     if (any(!is.finite(values)))
-      stop(gettext("Right bound values in Process Criteria must be numeric."), call. = FALSE)
+      stop(gettext("Upper index bounds in Process Criteria must be numeric."), call. = FALSE)
     if (any(diff(values) <= 0))
-      stop(gettext("Each Right bound in Process Criteria must be larger than the previous one."), call. = FALSE)
+      stop(gettext("Each upper index bound in Process Criteria must be larger than the previous one."), call. = FALSE)
   }
 
   list(lower = c(if (ppm) 0 else -Inf, values), upper = c(values, if (ppm) 1e6 else Inf),
@@ -715,9 +717,11 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
 .bpcsOverviewThresholdIndex <- function(options, criteria) {
   threshold <- .bpcsScalarOption(options[["statisticsProcessOverviewThreshold"]])
   indexValues <- vapply(head(options[["processCriteria"]], -1L), function(region) .bpcsScalarOption(region[["rightBound"]]), numeric(1))
-  index <- if (is.finite(threshold)) which(abs(indexValues - threshold) <= 1e-9 * max(1, abs(threshold))) else integer()
+  index <- if (is.finite(threshold)) which(indexValues == threshold) else integer()
+  if (!length(index) && is.finite(threshold))
+    index <- which(abs(indexValues - threshold) <= 1e-9 * max(1, abs(threshold)))
   if (length(index) != 1L)
-    stop(gettext("Select a Threshold from the Right bound values in Process Criteria."), call. = FALSE)
+    stop(gettext("Select a threshold from the Process Criteria bounds."), call. = FALSE)
   if (criteria$lowerIsBetter) length(criteria$values) + 1L - index else index
 }
 
@@ -1197,7 +1201,7 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
 }
 
 .bpcsMakeStandaloneTimeSeriesPlot <- function(x, LSL, target, USL, type, distribution) {
-  plot <- .bpcsMakeTimeSeriesPlot(x, LSL, target, USL)
+  plot <- suppressMessages(.bpcsMakeTimeSeriesPlot(x, LSL, target, USL) + jaspGraphs::scale_y_continuous())
   omitted <- switch(type, points = "GeomLine", line = "GeomPoint", both = NULL)
   if (!is.null(omitted))
     plot$layers <- Filter(function(layer) !inherits(layer$geom, omitted), plot$layers)
@@ -1219,7 +1223,7 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
     ggplot2::coord_flip(xlim = panel$y.range, expand = FALSE) +
     ggplot2::theme_void()
 
-  jaspGraphs::makeAlignedMatrixPlot(mainPlot = plot, rightPlot = marginal)
+  jaspGraphs::makeAlignedMatrixPlot(mainPlot = plot, rightPlot = marginal, size = 4)
 }
 
 .bpcsCapabilityPlot <- function(jaspResults, options, fit, priorFit, position, base = "priorAndPosteriorInferencePosteriorDistribution") {
@@ -1318,11 +1322,12 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
       .bpcsMakeCapabilityPlot(metrics, priorMetrics, metric, pointEstimate, ci, ciMass, ciLower, ciUpper,
                               TRUE, "free", NULL, annotationSize, criteria, caption, source)
     })
-    return(.bpcsPlotGrid(panels))
+    return(.bpcsPlotGrid(panels, plotFunction = .bpcsDrawCapabilityGrid))
   }
   if (identical(selectedMetrics, "PPM")) {
     return(.bpcsMakePpmDensityPlot(metrics, priorMetrics, criteria$ppm, caption,
-      pointEstimate, ci, ciMass, ciLower, ciUpper, if (axes == "custom") axesCustom, source))
+      pointEstimate, ci, ciMass, ciLower, ciUpper, if (axes == "custom") axesCustom, source,
+      inference = TRUE))
   }
   criteria <- criteria$index
 
@@ -1356,33 +1361,63 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
   } else jaspGraphs::scale_x_continuous()
   densityPlot <- suppressMessages(densityPlot + xScale)
 
-  # Combined plots need metric colours; facetted plots already name each metric.
-  # Retain the prior/posterior linetype legend in either layout.
-  for (i in seq_along(densityPlot$layers)) {
-    if (inherits(densityPlot$layers[[i]]$geom, "GeomLine"))
-      densityPlot$layers[[i]]$show.legend <- c(colour = singlePanel && length(selectedMetrics) > 1L, linetype = TRUE)
-  }
+  priorScale <- densityPlot$scales$get_scales("linetype")
+  if (!is.null(priorScale))
+    priorScale$breaks <- "prior"
+  if (singlePanel && length(selectedMetrics) == 1L)
+    densityPlot <- densityPlot + ggplot2::facet_wrap(~ metric)
 
-  # qc only facets (and so only titles the panel with the metric name) when more than one
-  # metric is shown; give a single metric a matching title of its own.
-  metricTitle <- if (length(selectedMetrics) == 1L) selectedMetrics else NULL
-
-  densityPlot +
-    ggplot2::labs(title = metricTitle, fill = gettext("Region"), caption = caption) +
+  densityPlot <- densityPlot +
+    ggplot2::labs(fill = if (showRegions) gettext("Region"), caption = caption) +
     jaspGraphs::geom_rangeframe() +
-    jaspGraphs::themeJaspRaw(legend.position = "right") +
-    .bpcsLegendOrder() +
-    ggplot2::theme(plot.title = ggplot2::element_text(hjust = 0.5))
+    jaspGraphs::themeJaspRaw(legend.position = "right")
+  .bpcsCapabilityLegends(densityPlot, criteria, showPrior = !is.null(priorScale),
+                         showMetrics = singlePanel && length(selectedMetrics) > 1L)
+}
+
+.bpcsCapabilityLegends <- function(plot, criteria, showPrior, showMetrics = FALSE) {
+  if (!is.null(criteria)) {
+    fill <- plot$scales$get_scales("fill")
+    keys <- if (criteria$lowerIsBetter) rev(criteria$keys) else criteria$keys
+    fill$limits <- fill$breaks <- keys
+    fill$drop <- FALSE
+    for (i in seq_along(plot$layers)) {
+      layer <- plot$layers[[i]]
+      if (inherits(layer$geom, "GeomArea") && !is.null(layer$mapping$fill))
+        layer$show.legend <- c(fill = TRUE, colour = FALSE, linetype = FALSE)
+    }
+  }
+  plot + ggplot2::guides(
+    linetype = if (showPrior) ggplot2::guide_legend(order = 1,
+      override.aes = list(colour = "grey50", linewidth = 1),
+      theme = ggplot2::theme(legend.key = ggplot2::element_blank())) else "none",
+    fill = if (!is.null(criteria)) ggplot2::guide_legend(order = 2) else "none",
+    colour = if (showMetrics) ggplot2::guide_legend(order = 3) else "none"
+  )
 }
 
 .bpcsMixedPpm <- function(metrics) "PPM" %in% metrics && length(metrics) > 1L
 
-.bpcsPlotGrid <- function(panels) {
+.bpcsPlotGrid <- function(panels, ...) {
   shape <- grDevices::n2mfrow(length(panels))
   layout <- matrix(c(seq_along(panels), rep(NA_integer_, prod(shape) - length(panels))),
                    nrow = shape[2L], ncol = shape[1L], byrow = TRUE)
   jaspGraphs:::jaspGraphsPlot$new(subplots = panels, layout = layout,
-    widths = rep(1, shape[1L]), heights = rep(1, shape[2L]))
+    widths = rep(1, shape[1L]), heights = rep(1, shape[2L]), ...)
+}
+
+.bpcsDrawCapabilityGrid <- function(subplots, args, grob = FALSE, newpage = TRUE, ...) {
+  # Every metric uses the same classification colors, so one panel supplies the fill guide.
+  for (i in seq_along(subplots)[-1L])
+    subplots[[i]] <- subplots[[i]] + ggplot2::guides(fill = "none")
+  combined <- patchwork::wrap_plots(subplots, nrow = nrow(args$layout), ncol = ncol(args$layout),
+                                   guides = "collect") & ggplot2::theme(legend.position = "right")
+  drawn <- patchwork::patchworkGrob(combined)
+  if (grob)
+    return(drawn)
+  if (newpage)
+    grid::grid.newpage()
+  grid::grid.draw(drawn)
 }
 
 .bpcsSequentialPlotSize <- function(options) {
@@ -1552,10 +1587,12 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
   metrics <- .bpcsGetSelectedMetrics(options)
   base <- "sequentialAnalysisPointEstimatePlot"
   if (custom) {
-    bounds <- "sequentialAnalysisIntervalEstimatePlotInterval"
-    stats <- qc::extract_capability_statistics(fittedMetrics, metrics, ci = "custom",
-      ci_custom_left = options[[paste0(bounds, "Lower")]],
-      ci_custom_right = options[[paste0(bounds, "Upper")]])
+    groups <- split(metrics, metrics == "PPM")
+    stats <- do.call(rbind, lapply(groups, function(group) {
+      bounds <- .bpcsSequentialIntervalBounds(options, ppm = identical(group, "PPM"))
+      qc::extract_capability_statistics(fittedMetrics, group, ci = "custom",
+        ci_custom_left = bounds[1L], ci_custom_right = bounds[2L])
+    }))
   } else {
     stats <- qc::extract_capability_statistics(fittedMetrics, metrics,
       ci = if (options[[paste0(base, "Ci")]]) options[[paste0(base, "CiType")]] else "none",
@@ -1565,6 +1602,11 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
   }
   stats$custom <- stats$coverage
   stats
+}
+
+.bpcsSequentialIntervalBounds <- function(options, ppm) {
+  prefix <- if (ppm) "sequentialAnalysisIntervalEstimatePlotPpm" else "sequentialAnalysisIntervalEstimatePlotInterval"
+  c(options[[paste0(prefix, "Lower")]], options[[paste0(prefix, "Upper")]])
 }
 
 .bpcsComputeSequentialAnalysis <- function(sequentialFits, options, custom) {
@@ -1679,10 +1721,11 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
   hasCi <- !custom && options[[paste0(base, "Ci")]]
 
   if (custom) {
-    yTitle <- gettextf("P(%1$.3f \u2264 %2$s \u2264 %3$.3f)",
-                       options[["sequentialAnalysisIntervalEstimatePlotIntervalLower"]],
-                       if (length(selectedMetrics) == 1L) selectedMetrics else gettext("Metric"),
-                       options[["sequentialAnalysisIntervalEstimatePlotIntervalUpper"]])
+    ppmInterval <- identical(selectedMetrics, "PPM")
+    bounds <- .bpcsSequentialIntervalBounds(options, ppm = ppmInterval)
+    labels <- if (ppmInterval) .bpcsFormatPpm(bounds) else sprintf("%.3f", bounds)
+    yTitle <- gettextf("P(%1$s \u2264 %2$s \u2264 %3$s)", labels[1L],
+                       if (length(selectedMetrics) == 1L) selectedMetrics else gettext("Metric"), labels[2L])
     gridLines <- numeric()
     categoryNames <- character()
   } else {
@@ -1730,7 +1773,6 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
     if (any(plottedValues(tb) <= .bpcsPpmFloor, na.rm = TRUE))
       caption <- paste(c(caption, gettext("PPM values at or below 0.000001 are shown at the display floor.")), collapse = "\n")
     tb[c("mean", "lower", "upper")] <- lapply(tb[c("mean", "lower", "upper")], .bpcsLogPpm)
-    yTitle <- gettext("PPM")
     gridLines <- .bpcsLogPpm(gridLines)
     distinct <- !duplicated(gridLines, fromLast = TRUE)
     gridLines <- gridLines[distinct]
@@ -1836,6 +1878,10 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
 }
 
 # Additional plot functions ----
+.bpcsPredictiveSampleOption <- function(isPrior) {
+  if (isPrior) "advancedPriorPredictiveSamples" else "advancedPosteriorPredictiveSamples"
+}
+
 .bpcsPlotPredictive <- function(jaspResults, dataset, options, fit, position, base = c("priorAndPosteriorPredictivePlotsPosteriorPredictiveDistribution", "priorAndPosteriorPredictivePlotsPriorPredictiveDistribution")) {
 
   base <- match.arg(base)
@@ -1851,7 +1897,7 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
     position = position,
     dependencies = c(
     .bpcsDefaultDeps(options, prior = isPrior), .bpcsMcmcDeps(),
-    if (isPrior && options[["advancedEstimationMethod"]] == "integration") "advancedPriorPredictiveSamples",
+    if (options[["advancedEstimationMethod"]] == "integration") .bpcsPredictiveSampleOption(isPrior),
     base,
     paste0(base, "PointEstimate"),
     paste0(base, "PointEstimateType"),
@@ -1875,8 +1921,10 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
   tryCatch({
     predictive <- .bpcsPredictiveSamples(jaspResults, dataset, options, fit, base)
     if (!is.null(predictive$error)) stop(predictive$error, call. = FALSE)
+    measurement <- if (nzchar(options[["measurement"]])) jaspBase::decodeColNames(options[["measurement"]]) else gettext("Measurement")
     plot$plotObject <- jaspGraphs::createJaspPlotRecipe(.bpcsMakePredictivePlot, list(
       predictiveSamples = predictive$samples,
+      measurement       = measurement,
       options           = .bpcsOptionsStartingWith(options, base),
       base              = base
     ))
@@ -1900,8 +1948,8 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
     if (!is.null(fit$error)) stop(fit$error, call. = FALSE)
     samples <- tryCatch({
       jaspBase::.setSeedJASP(options)
-      if (isPrior && fit$rawfit$method == "integration")
-        qc::extract_predictive_samples(fit$rawfit, n_samples = options[["advancedPriorPredictiveSamples"]])
+      if (fit$rawfit$method == "integration")
+        qc::extract_predictive_samples(fit$rawfit, n_samples = options[[.bpcsPredictiveSampleOption(isPrior)]])
       else qc::extract_predictive_samples(fit$rawfit)
     }, error = function(e) {
       if (fit$rawfit$method != "integration") stop(e)
@@ -1916,15 +1964,15 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
   }, error = function(e) list(samples = NULL, fallback = fallback, mcmcFit = mcmcFit, error = conditionMessage(e)))
   state$dependOn(c(
     .bpcsStateDeps(options, prior = isPrior, mcmc = fallback || options[["advancedEstimationMethod"]] == "mcmc"),
-    if (isPrior && options[["advancedEstimationMethod"]] == "integration") "advancedPriorPredictiveSamples"
+    if (options[["advancedEstimationMethod"]] == "integration") .bpcsPredictiveSampleOption(isPrior)
   ))
   state$object
 }
 
-.bpcsMakePredictivePlot <- function(predictiveSamples, options, base) {
+.bpcsMakePredictivePlot <- function(predictiveSamples, measurement, options, base) {
   plt <- jaspGraphs::jaspHistogram(
     predictiveSamples,
-    xName = gettext("Future data"),
+    xName = measurement,
     density = TRUE
   )
 
@@ -1992,8 +2040,6 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
 
   annotation <- if (is.null(pointLabel)) intervalLabel else if (is.null(intervalLabel)) pointLabel else
     bquote(.(pointLabel)*"; "*.(intervalLabel))
-  caption <- if (base == "priorAndPosteriorPredictivePlotsPriorPredictiveDistribution")
-    gettextf("Prior predictive draws: %s", format(length(predictiveSamples), big.mark = ",", trim = TRUE))
-  plt + ggplot2::labs(subtitle = annotation, caption = caption) +
+  plt + ggplot2::labs(subtitle = annotation) +
     ggplot2::theme(plot.subtitle = ggplot2::element_text(hjust = 0.5, size = jaspGraphs::graphOptions("fontsize")))
 }

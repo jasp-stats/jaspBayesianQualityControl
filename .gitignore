@@ -65,6 +65,4 @@ _processedLockFile.lock
 .claude/settings.local.json
 .vscode/
 
-# StatsVault local workspace and generated agent bridges
-.StatsVault/
 /CLAUDE.md
