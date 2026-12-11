@@ -3470,12 +3470,52 @@
       "Package": "qc",
       "Version": "0.1.0",
       "Source": "GitHub",
+      "Title": "Frequentist and Bayesian Tools for Quality Control",
+      "Authors@R": "c( person(\"Don\", \"van den Bergh\",    role = c(\"aut\", \"cre\"), email = \"d.vandenbergh@uva.nl\",   comment = c(ORCID = \"0000-0002-9838-7308\")), person(\"František\", \"Bartoš\",     role = c(\"aut\"), email   = \"f.bartos96@gmail.com\", comment = c(ORCID = \"0000-0002-0018-5573\")) )",
+      "Description": "Tools for statistical quality control in both frequentist and Bayesian frameworks. The current release covers process capability analysis, including the capability indices Cp, Cpk, Cpm, and Cpc, with estimation via maximum likelihood and bootstrapping as well as fully Bayesian inference using either Markov chain Monte Carlo (via 'Stan') or numerical integration. Further quality control methods will be added in future releases.",
+      "License": "GPL (>= 3)",
+      "Encoding": "UTF-8",
+      "Roxygen": "list(markdown = TRUE)",
+      "RoxygenNote": "7.3.3",
+      "Biarch": "true",
+      "NeedsCompilation": "yes",
+      "Depends": [
+        "R (>= 3.5.0)"
+      ],
+      "Imports": [
+        "methods",
+        "Rcpp (>= 0.12.0)",
+        "RcppParallel (>= 5.0.1)",
+        "rstan (>= 2.18.1)",
+        "rstantools (>= 2.4.0)",
+        "BayesTools",
+        "cubature",
+        "tibble",
+        "vctrs",
+        "gsl",
+        "HDInterval",
+        "ggplot2",
+        "ggtext"
+      ],
+      "LinkingTo": [
+        "BH (>= 1.66.0)",
+        "Rcpp (>= 0.12.0)",
+        "RcppEigen (>= 0.3.3.3.0)",
+        "RcppParallel (>= 5.0.1)",
+        "rstan (>= 2.18.1)",
+        "StanHeaders (>= 2.18.0)"
+      ],
+      "SystemRequirements": "GNU make",
+      "Suggests": [
+        "testthat (>= 3.0.0)"
+      ],
+      "Config/testthat/edition": "3",
       "RemoteType": "github",
       "RemoteHost": "api.github.com",
       "RemoteUsername": "FBartos",
       "RemoteRepo": "qc",
-      "RemoteRef": "c8e2894f5cae3e38cbf8460e6c0d2eee68ad348a",
-      "RemoteSha": "c8e2894f5cae3e38cbf8460e6c0d2eee68ad348a"
+      "RemoteRef": "dd4242666a28d053c62a10496072c20d4d3ee961",
+      "RemoteSha": "dd4242666a28d053c62a10496072c20d4d3ee961"
     },
     "ragg": {
       "Package": "ragg",
