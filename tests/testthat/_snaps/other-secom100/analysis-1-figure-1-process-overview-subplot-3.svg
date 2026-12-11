@@ -48,7 +48,7 @@
 <circle cx='624.02' cy='166.07' r='3.56' style='stroke-width: 0.71; fill: #BEBEBE;' />
 <circle cx='652.69' cy='295.33' r='3.56' style='stroke-width: 0.71; fill: #BEBEBE;' />
 <circle cx='681.37' cy='368.29' r='3.56' style='stroke-width: 0.71; fill: #BEBEBE;' />
-<line x1='79.25' y1='394.09' x2='710.04' y2='394.09' style='stroke-width: 1.07; stroke-dasharray: 1.42,4.27,5.69,4.27; stroke-linecap: butt;' />
+<line x1='79.25' y1='394.09' x2='710.04' y2='394.09' style='stroke-width: 1.07; stroke-dasharray: 5.69,5.69; stroke-linecap: butt;' />
 <line x1='107.60' y1='500.18' x2='681.68' y2='500.18' style='stroke-width: 0.64; stroke-linecap: butt;' />
 <line x1='79.25' y1='479.15' x2='79.25' y2='51.69' style='stroke-width: 0.64; stroke-linecap: butt;' />
 <rect x='79.25' y='30.67' width='630.79' height='469.51' style='stroke-width: 0.00; stroke: none;' />

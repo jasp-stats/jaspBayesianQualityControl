@@ -88,7 +88,7 @@ Group
 					{
 						name:				baseName + "Ci"
 						label:				qsTr("CI")
-						info: qsTr("Show a central, highest posterior density (HPD), or custom interval.")
+						info: qsTr("Show a central interval, a shortest contiguous credible interval (HPD), or a custom interval.")
 						id:					posteriorPlotIndividualCI
 						childrenOnSameRow:	true
 

@@ -34,8 +34,10 @@ test_that("Normal MCMC can draw both default-prior plots", {
   predictive <- "priorAndPosteriorPredictivePlotsPriorPredictiveDistribution"
   result <- runCapabilityRegression(c(-1, 0, 1), options)
   expect_s3_class(capabilityRegressionPlot(result, prior), "ggplot")
-  expect_equal(ggplot2::get_labs(capabilityRegressionPlot(result, predictive))$caption,
-               "Prior predictive draws: 300")
+  plot <- capabilityRegressionPlot(result, predictive)
+  recipe <- result$state$figures[[result$results[[predictive]]$data]]$obj
+  expect_length(recipe$args$predictiveSamples, 300L)
+  expect_null(ggplot2::get_labs(plot)$caption)
 
   options$dataDistribution <- "studentT"
   result <- runCapabilityRegression(c(-1, 0, 1), options)

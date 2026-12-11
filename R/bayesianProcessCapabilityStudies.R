@@ -1364,7 +1364,7 @@ bayesianProcessCapabilityStudies <- function(jaspResults, dataset, options) {
   priorScale <- densityPlot$scales$get_scales("linetype")
   if (!is.null(priorScale))
     priorScale$breaks <- "prior"
-  if (singlePanel && length(selectedMetrics) == 1L)
+  if (length(selectedMetrics) == 1L)
     densityPlot <- densityPlot + ggplot2::facet_wrap(~ metric)
 
   densityPlot <- densityPlot +
