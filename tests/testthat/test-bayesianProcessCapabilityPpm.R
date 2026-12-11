@@ -42,12 +42,11 @@ test_that("PPM renders separately from Cpk and honors sequential and predictive 
   expect_identical(unname(vapply(table$data, function(x) x[["metric"]], character(1))), c("Cpk", "PPM"))
   expect_match(table$footnotes[[2L]]$text, "PPM intervals")
 
-  recipe <- function(key) {
+  plot <- function(key) {
     output <- result$results[[key]]
     expect_true(is.null(output[["error"]]), info = key)
-    result$state$figures[[output$data]]$obj
+    jaspGraphs::materializeJaspPlotRecipe(result$state$figures[[output$data]]$obj)
   }
-  plot <- function(key) jaspGraphs::materializeJaspPlotRecipe(recipe(key))
   posterior <- plot("priorAndPosteriorInferencePosteriorDistribution")$subplots
   expect_length(posterior, 2)
   expect_equal(ggplot2::get_labs(posterior[[2L]])$y, "Density per log10 unit")
@@ -72,7 +71,7 @@ test_that("PPM renders separately from Cpk and honors sequential and predictive 
   expect_equal(result$results[["sequentialAnalysisIntervalEstimatePlot"]]$height, 400)
   expect_equal(ggplot2::get_labs(point)$y, "Mean")
   expect_equal(interval$scales$get_scales("y")$limits, c(0, 1))
-  predictive <- recipe("priorAndPosteriorPredictivePlotsPriorPredictiveDistribution")
-  expect_length(predictive$args$predictiveSamples, 137L)
-  expect_null(ggplot2::get_labs(jaspGraphs::materializeJaspPlotRecipe(predictive))$caption)
+  predictive <- plot("priorAndPosteriorPredictivePlotsPriorPredictiveDistribution")
+  expect_equal(sum(ggplot2::get_layer_data(predictive)$count), 137)
+  expect_null(ggplot2::get_labs(predictive)$caption)
 })
