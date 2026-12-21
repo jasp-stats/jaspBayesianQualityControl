@@ -1,7 +1,7 @@
 Package: jaspBayesianQualityControl
 Type: Package
 Title: Bayesian Quality Control Module for JASP
-Version: 0.1.0
+Version: 0.1.0.1
 Date: 2026-08-06
 Author: JASP Team
 Website: https://github.com/jasp-stats/jaspBayesianQualityControl
